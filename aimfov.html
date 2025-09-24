@@ -1,0 +1,18 @@
+// Lee las casillas de opciones
+function leerOpcionesEntrenamiento() {
+  return {
+    aimfov: document.getElementById("aimfov").checked,
+    aimbot: document.getElementById("aimbot").checked,
+    aimlock: document.getElementById("aimlock").checked,
+    headtrick: document.getElementById("headtrick").checked,
+    aimneck: document.getElementById("aimneck").checked,
+    aimlab: document.getElementById("aimlab").checked,
+  };
+}
+
+// Convierte las opciones a un texto (ej: "aimfov | aimlab")
+function opcionesToString(opts) {
+  return Object.keys(opts)
+    .filter(k => opts[k])
+    .join(" | ");
+}

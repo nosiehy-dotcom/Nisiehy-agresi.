@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Registro Extendido de Headshots - Trainer</title>
+<style>
+  body{font-family:system-ui,Helvetica,Arial;margin:12px;max-width:980px}
+  input,button,textarea,select{font-size:1rem;padding:8px;margin:4px 0;width:100%}
+  table{width:100%;border-collapse:collapse;margin-top:12px}
+  th,td{border:1px solid #ddd;padding:8px;text-align:center}
+  h1,h2{color:#222;margin:8px 0}
+  .topbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .small{width:150px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .card{border:1px solid #eee;padding:10px;border-radius:6px;margin:8px 0;background:#fafafa}
+  #trainer { position: relative; width:100%; height:320px; background:#0b0b0b; margin-top:10px; border-radius:8px; overflow:hidden; }
+  .target { position:absolute; border-radius:50%; background:rgba(255,40,40,0.95); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; user-select:none; }
+  .target-tracking{ background: rgba(255,120,40,0.95); }
+  .cross { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px; border-radius:50%; background:#5bf; border:2px solid #fff; pointer-events:none; z-index:1000 }
+  #controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  label.small{display:block;font-size:0.9rem}
+  .statline{font-size:0.95rem;margin-top:6px}
+</style>
+</head>
+<body>
+<h1>Registro Extendido de Headshots — Trainer</h1>
+
+<!-- --- Registro principal --- -->
+<div class="card">
+  <h2>Registro / Historial</h2>
+  <div class="topbar">
+    <div class="small">
+      <label>Fecha</label>
+      <input id="fecha" type="date" />
+    </div>
+    <div class="small">
+      <label>Headshots</label>
+      <input id="headshots" type="number" min="0" />
+    </div>
+    <div class="small">
+      <label>Disparos</label>
+      <input id="disparos" type="number" min="1" />
+    </div>
+    <div class="small">
+      <label>Kills</label>
+      <input id="kills" type="number" min="0" />
+    </div>
+    <div style="flex:1;min-width:150px">
+      <label>Prioridad</label>
+      <select id="prioridad">
+        <option value="Alta">Alta</option>
+        <option value="Media" selected>Media</option>
+        <option value="Baja">Baja</option>
+        <option value="Entrenador">Entrenador</option>
+      </select>
+    </div>
+  </div>
+
+  <label>Notas (sensibilidad, arma, mapa, observaciones)</label>
+  <textarea id="notas" rows="2"></textarea>
+
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+    <button id="guardar">Guardar sesión</button>
+    <button id="borrarTodo" style="background:#f88;color:#fff">Borrar todo</button>
+    <button id="exportar">Exportar CSV (respaldo)</button>
+    <button id="exportarSeguro">Exportar CSV protegido</button>
+    <label style="align-self:center">Importar CSV: <input type="file" id="importar" accept=".csv" /></label>
+    <label style="align-self:center">Importar cifrado: <input type="file" id="importarCif" accept=".bin,.enc,.txt" /></label>
+  </div>
+
+  <table id="tabla" aria-live="polite">
+    <thead>
+      <tr><th>Fecha</th><th>Headshots</th><th>Disparos</th><th>%HS</th><th>Kills</th><th>HS/Kills</th><th>Prioridad</th><th>Notas</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<!-- --- Trainer --- -->
+<div class="card">
+  <h2>Entrenador: Flicks & Tracking & Recoil & Smoothing</h2>
+
+  <div class="row">
+    <label class="small">Modo
+      <select id="modeSelect">
+        <option value="flick">Flicks (aleatorio)</option>
+        <option value="tracking">Tracking (móvil)</option>
+        <option value="recoil">Recoil (patrón)</option>
+        <option value="smoothing">Smoothing (sim)</option>
+      </select>
+    </label>
+
+    <label class="small">Duración (s)
+      <input id="duration" type="number" min="5" value="30" />
+    </label>
+
+    <label class="small">Dificultad
+      <select id="difficulty"><option value="easy">Fácil</option><option value="med">Medio</option><option value="hard">Difícil</option></select>
+    </label>
+
+    <label style="min-width:160px">
+      Tamaño objetivo
+      <input id="sizeRange" type="range" min="24" max="120" value="56" />
+    </label>
+  </div>
+
+  <div id="trainer" tabindex="0">
+    <div id="cross" class="cross" style="left:50%;top:50%;transform:translate(-50%,-50%);"></div>
+  </div>
+
+  <div id="controls">
+    <button id="startTrainer">Iniciar</button>
+    <button id="stopTrainer">Detener</button>
+    <div id="trainerStats" class="statline">Listo — elige modo y pulsa Iniciar</div>
+  </div>
+</div>
+
+<!-- --- Scripts --- -->
+<script>
+/* -------------------- Utilities & storage -------------------- */
+const $ = id => document.getElementById(id);
+
+function clamp(n,a,b){ return Math.max(a, Math.min(b, n)); }
+function escapeHtml(s){ if(!s) return ''; return String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[ch])); }
+
+function cargar(){
+  const data = JSON.parse(localStorage.getItem('headshots_data')||'[]');
+  const tbody = document.querySelector('#tabla tbody');
+  tbody.innerHTML = '';
+  data.forEach(s=>{
+    const pct = ((s.headshots/s.disparos)*100).toFixed(1);
+    const ratio = s.kills ? (s.headshots/s.kills).toFixed(2) : "0.00";
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${s.fecha}</td><td>${s.headshots}</td><td>${s.disparos}</td><td>${pct}%</td><td>${s.kills}</td><td>${ratio}</td><td>${escapeHtml(s.prioridad)}</td><td>${escapeHtml(s.notas)}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+$('guardar').addEventListener('click',()=>{
+  const s = {
+    fecha: $('fecha').value || new Date().toISOString().slice(0,10),
+    headshots: Number($('headshots').value) || 0,
+    disparos: Number($('disparos').value) || 1,
+    kills: Number($('kills').value) || 0,
+    prioridad: $('prioridad').value || 'Media',
+    notas: $('notas').value || ''
+  };
+  const data = JSON.parse(localStorage.getItem('headshots_data')||'[]');
+  data.unshift(s);
+  localStorage.setItem('headshots_data', JSON.stringify(data.slice(0,1000)));
+  cargar();
+  alert('Sesión guardada');
+});
+$('borrarTodo').addEventListener('click',()=>{ if(confirm('¿Borrar todo?')){ localStorage.removeItem('headshots_data'); cargar(); } });
+
+$('exportar').addEventListener('click',()=>{
+  const data = JSON.parse(localStorage.getItem('headshots_data')||'[]'); if(!data.length){ alert('No hay sesiones'); return; }
+  const rows=[['Fecha','Headshots','Disparos','%HS','Kills','HS/Kills','Prioridad','Notas']];
+  data.forEach(s=>{
+    const pct = ((s.headshots/s.disparos)*100).toFixed(1)+'%';
+    const ratio = s.kills? (s.headshots/s.kills).toFixed(2): "0.00";
+    rows.push([s.fecha,s.headshots,s.disparos,pct,s.kills,ratio,s.prioridad,`"${(s.notas||'').replace(/"/g,'""')}"`]);
+  });
+  const csv = rows.map(r=>r.join(',')).join('\\n');
+  const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'}); const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download='headshots_backup.csv'; a.click(); URL.revokeObjectURL(url);
+});
+
+/* -------------------- Encriptado AES-GCM (Web Crypto) --------------------
+   exportarSeguro() -> pide contraseña y descarga .enc (salt+iv+cipher)
+   import cifrado: seleccionar archivo y poner contraseña para descifrar
+-----------------------------------------------------------------------*/
+async function getKeyFromPassword(password, salt){
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2', salt, iterations:200000, hash:'SHA-256'}, baseKey, {name:'AES-GCM', length:256}, false, ['encrypt','decrypt']);
+}
+function concat(a,b){ const c=new Uint8Array(a.length+b.length); c.set(a,0); c.set(b,a.length); return c; }
+
+async function encryptCSV(csvText, password){
+  const enc = new TextEncoder();
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await getKeyFromPassword(password, salt.buffer);
+  const cipher = await crypto.subtle.encrypt({name:'AES-GCM', iv}, key, enc.encode(csvText));
+  const out = concat(concat(salt, iv), new Uint8Array(cipher));
+  return out; // Uint8Array
+}
+async function decryptCSV(uint8arr, password){
+  const salt = uint8arr.slice(0,16);
+  const iv = uint8arr.slice(16,28);
+  const cipher = uint8arr.slice(28);
+  const key = await getKeyFromPassword(password, salt.buffer);
+  const plain = await crypto.subtle.decrypt({name:'AES-GCM', iv}, key, cipher);
+  return new TextDecoder().decode(plain);
+}
+
+$('exportarSeguro').addEventListener('click', async ()=>{
+  const data = JSON.parse(localStorage.getItem('headshots_data')||'[]'); if(!data.length){ alert('No hay sesiones'); return; }
+  const pwd = prompt('Introduce contraseña para proteger el backup:'); if(!pwd) return;
+  const rows=[['Fecha','Headshots','Disparos','%HS','Kills','HS/Kills','Prioridad','Notas']];
+  data.forEach(s=>{ const pct = ((s.headshots/s.disparos)*100).toFixed(1)+'%'; const ratio = s.kills? (s.headshots/s.kills).toFixed(2):"0.00"; rows.push([s.fecha,s.headshots,s.disparos,pct,s.kills,ratio,s.prioridad,`"${(s.notas||'').replace(/"/g,'""')}"`]); });
+  const csv = rows.map(r=>r.join(',')).join('\\n');
+  try{
+    const enc = await encryptCSV(csv, pwd);
+    const blob = new Blob([enc], {type:'application/octet-stream'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'headshots_backup.enc'; a.click(); URL.revokeObjectURL(url);
+    alert('Backup cifrado descargado');
+  }catch(e){ console.error(e); alert('Error cifrando: '+e); }
+});
+
+/* Importar CSV (sanitizado simple) */
+$('importar').addEventListener('change', evt=>{
+  const f = evt.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = e => {
+    const raw = e.target.result.replace(/\\r/g,''); const lines = raw.split('\\n').filter((l,i)=> i>0 && l.trim());
+    const data=[];
+    lines.forEach(line=>{ if(!line.trim()) return; const parts=line.split(','); const fecha=parts[0]?parts[0].trim():new Date().toISOString().slice(0,10); const hs = Math.round(Number((parts[1]||'0').replace(/[^0-9eE\\+\\-\\.]/g,''))||0); const disparos = Math.max(1,Math.round(Number((parts[2]||'1').replace(/[^0-9eE\\+\\-\\.]/g,''))||1)); const kills = Math.round(Number((parts[4]||'0').replace(/[^0-9eE\\+\\-\\.]/g,''))||0); const prioridad = parts[6]?parts[6].replace(/^"|"$/g,''):'Media'; const notas = parts.slice(7).join(',').replace(/^"|"$/g,'').replace(/""/g,'"')||''; data.push({fecha,headshots:clamp(hs,0,10000),disparos:clamp(disparos,1,100000),kills:clamp(kills,0,10000),prioridad,notas}); });
+    localStorage.setItem('headshots_data', JSON.stringify(data));
+    cargar(); alert('Importación completada');
+  };
+  r.readAsText(f);
+});
+
+/* Importar cifrado */
+$('importarCif').addEventListener('change', evt=>{
+  const f = evt.target.files[0]; if(!f) return;
+  const pwd = prompt('Introduce la contraseña para descifrar el backup:'); if(!pwd) return;
+  const reader = new FileReader();
+  reader.onload = async e => {
+    try{
+      const arr = new Uint8Array(e.target.result);
+      const csv = await decryptCSV(arr, pwd);
+      // crear blob y reutilizar import logic by dispatching
+      const blob = new Blob([csv], {type:'text/csv'});
+      const file = new File([blob], 'import.csv', {type:'text/csv'});
+      const dt = new DataTransfer(); dt.items.add(file); $('importar').files = dt.files;
+      $('importar').dispatchEvent(new Event('change'));
+      alert('Backup descifrado e importado');
+    }catch(err){ console.error(err); alert('Error descifrando: contraseña incorrecta o archivo corrupto'); }
+  };
+  reader.readAsArrayBuffer(f);
+});
+
+/* -------------------- Trainer implementation -------------------- */
+const trainer = $('trainer'), cross = $('cross');
+let trainerState = { running:false, mode:'flick', difficulty:'med', duration:30, startAt:0, hits:0, misses:0, times:[], target:null, recoilTimers:[] };
+
+function resetTrainerState(){ trainerState.hits=0; trainerState.misses=0; trainerState.times=[]; trainerState.target=null; trainerState.recoilTimers.forEach(t=>clearTimeout(t)); trainerState.recoilTimers=[]; clearTargets(); updateTrainerStats(); }
+function clearTargets(){ const els = trainer.querySelectorAll('.target'); els.forEach(el=>el.remove()); }
+
+function updateTrainerStats(){
+  const avg = trainerState.times.length ? Math.round(trainerState.times.reduce((a,b)=>a+b,0)/trainerState.times.length) : 0;
+  $('trainerStats').textContent = `Modo: ${trainerState.mode} | Aciertos: ${trainerState.hits} | Fallos: ${trainerState.misses} | Tiempo medio: ${avg} ms`;
+}
+
+function randInt(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+
+function spawnFlickTarget(){
+  clearTargets();
+  const mode = trainerState.difficulty;
+  const baseSize = Number($('sizeRange').value) || 56;
+  const size = clamp(Math.round(baseSize * (mode==='easy'?1.2: mode==='hard'?0.75:1)), 20, 140);
+  const rect = trainer.getBoundingClientRect();
+  const x = randInt(8, rect.width - size - 8), y = randInt(8, rect.height - size - 8);
+  const t = document.createElement('div'); t.className='target'; t.style.width=size+'px'; t.style.height=size+'px'; t.style.left=x+'px'; t.style.top=y+'px';
+  t.addEventListener('click', onHit);
+  t.addEventListener('touchstart', onHit);
+  trainer.appendChild(t);
+  trainerState.target = {el:t, spawnAt:performance.now()};
+}
+function onHit(e){
+  e.stopPropagation();
+  if(!trainerState.running) return;
+  const now = performance.now();
+  const spawnAt = trainerState.target ? trainerState.target.spawnAt : now;
+  const dt = Math.max(0, now - spawnAt);
+  trainerState.hits++; trainerState.times.push(dt);
+  updateTrainerStats();
+  if(trainerState.mode === 'flick') spawnFlickTarget();
+}
+trainer.addEventListener('click', e => { if(!trainerState.running) return; if(e.target === trainer){ if(trainerState.mode==='flick'){ trainerState.misses++; updateTrainerStats(); } } });
+
+/* Tracking mode: create moving target */
+let trackingAnim = null;
+function spawnTracking(){
+  clearTargets();
+  const baseSize = Number($('sizeRange').value) || 56;
+  const size = clamp(Math.round(baseSize * 0.9), 30, 140);
+  const rect = trainer.getBoundingClientRect();
+  let x = randInt(8, rect.width - size - 8), y = randInt(8, rect.height - size - 8);
+  const t = document.createElement('div'); t.className='target target-tracking'; t.style.width=size+'px'; t.style.height=size+'px'; t.style.left=x+'px'; t.style.top=y+'px';
+  t.addEventListener('click', onHit);
+  t.addEventListener('touchstart', onHit);
+  trainer.appendChild(t);
+  trainerState.target = {el:t};
+  let vx = (Math.random()*2-1)*(trainerState.difficulty==='hard'?3: trainerState.difficulty==='med'?2:1.2);
+  let vy = (Math.random()*2-1)*(trainerState.difficulty==='hard'?3: trainerState.difficulty==='med'?2:1.2);
+  function move(){
+    if(!trainerState.running || !trainerState.target) return;
+    const rect = trainer.getBoundingClientRect();
+    x += vx; y += vy;
+    if(x < 4 || x > rect.width - size - 4) vx *= -1;
+    if(y < 4 || y > rect.height - size - 4) vy *= -1;
+    trainerState.target.el.style.left = x + 'px'; trainerState.target.el.style.top = y + 'px';
+    trackingAnim = requestAnimationFrame(move);
+  }
+  trackingAnim = requestAnimationFrame(move);
+}
+
+function stopTrackingAnim(){ if(trackingAnim) cancelAnimationFrame(trackingAnim); trackingAnim=null; }
+
+/* Recoil simulator */
+const recoilPatterns = {
+  default: [ {x:0,y:-18},{x:2,y:-14},{x:-3,y:-10},{x:4,y:-8},{x:-2,y:-6} ],
+  heavy: [ {x:0,y:-22},{x:1,y:-18},{x:-1,y:-14},{x:2,y:-12},{x:-2,y:-10} ]
+};
+
+function doRecoilSession(){
+  clearTargets();
+  const rect = trainer.getBoundingClientRect();
+  const centerX = Math.round(rect.width/2), centerY = Math.round(rect.height/2);
+  // create a visible static target center
+  const t = document.createElement('div'); t.className='target'; t.style.width='36px'; t.style.height='36px'; t.style.left=(centerX-18)+'px'; t.style.top=(centerY-18)+'px';
+  trainer.appendChild(t);
+  trainerState.target = {el:t};
+  // show cross in center and apply pattern visually by moving cross position (user must compensate by touching to move cross)
+  let base = {x:centerX, y:centerY};
+  let pos = {x:base.x, y:base.y};
+  cross.style.left = pos.x + 'px'; cross.style.top = pos.y + 'px';
+  const pattern = trainerState.difficulty === 'hard' ? recoilPatterns.heavy : recoilPatterns.default;
+  let idx = 0;
+  function fireStep(){
+    if(!trainerState.running) return;
+    if(idx >= pattern.length){ // end session
+      // store session
+      endTrainerSessionSave();
+      return;
+    }
+    const r = pattern[idx++];
+    // move cross to simulate recoil (visual)
+    pos.x += r.x; pos.y += r.y;
+    cross.style.left = pos.x + 'px'; cross.style.top = pos.y + 'px';
+    // wait a bit between shots
+    const tmr = setTimeout(()=> { if(trainerState.running) fireStep(); }, 120);
+    trainerState.recoilTimers.push(tmr);
+  }
+  fireStep();
+}
+
+/* Smoothing simulator */
+let smoothTarget = null, smoothAnim = null;
+function startSmoothing(){
+  clearTargets();
+  const rect = trainer.getBoundingClientRect();
+  smoothTarget = {x: rect.width*0.7, y: rect.height*0.35};
+  const t = document.createElement('div'); t.className='target'; t.style.width='28px'; t.style.height='28px'; t.style.left=(smoothTarget.x-14)+'px'; t.style.top=(smoothTarget.y-14)+'px';
+  trainer.appendChild(t);
+  trainerState.target = {el:t};
+  // cross position state
+  let crossPos = {x:rect.width/2, y:rect.height/2};
+  cross.style.left = crossPos.x + 'px'; cross.style.top = crossPos.y + 'px';
+  function step(){
+    if(!trainerState.running) return;
+    const s = trainerState.smoothing || 0.15;
+    crossPos.x += (smoothTarget.x - crossPos.x) * s;
+    crossPos.y += (smoothTarget.y - crossPos.y) * s;
+    cross.style.left = crossPos.x + 'px'; cross.style.top = crossPos.y + 'px';
+    smoothAnim = requestAnimationFrame(step);
+  }
+  smoothAnim = requestAnimationFrame(step);
+}
+
+/* Session control */
+function startTrainer(){
+  if(trainerState.running) return;
+  trainerState.mode = $('modeSelect').value;
+  trainerState.difficulty = $('difficulty').value;
+  trainerState.duration = Math.max(5, Number($('duration').value) || 30);
+  trainerState.smoothing = Number(document.querySelector('#sizeRange').value) / 400; // not precise, small mapping
+  trainerState.running = true;
+  trainerState.startAt = Date.now();
+  resetTrainerState();
+  const stopAt = Date.now() + trainerState.duration*1000;
+  // start according mode
+  if(trainerState.mode === 'flick'){
+    spawnFlickTarget();
+  } else if(trainerState.mode === 'tracking'){
+    spawnTracking();
+  } else if(trainerState.mode === 'recoil'){
+    doRecoilSession();
+  } else if(trainerState.mode === 'smoothing'){
+    startSmoothing();
+  }
+  updateTrainerStats();
+  // interval to check end
+  trainerState.interval = setInterval(()=>{
+    updateTrainerStats();
+    if(Date.now() >= stopAt){ stopTrainer(); }
+  }, 300);
+}
+
+function endTrainerSessionSave(){
+  // create a session record and save like a normal session with Prioridad Entrenador
+  const session = {
+    fecha: new Date().toISOString().slice(0,10),
+    headshots: trainerState.hits,
+    disparos: Math.max(1, trainerState.hits + trainerState.misses),
+    kills: 0,
+    prioridad: 'Entrenador',
+    notas: `Modo:${trainerState.mode} dif:${trainerState.difficulty} timeMed:${(trainerState.times.length?Math.round(trainerState.times.reduce((a,b)=>a+b,0)/trainerState.times.length):0)}ms`
+  };
+  const data = JSON.parse(localStorage.getItem('headshots_data')||'[]');
+  data.unshift(session);
+  localStorage.setItem('headshots_data', JSON.stringify(data.slice(0,1000)));
+  cargar();
+}
+
+function stopTrainer(){
+  if(!trainerState.running) return;
+  trainerState.running = false;
+  clearInterval(trainerState.interval);
+  if(trackerCancel(

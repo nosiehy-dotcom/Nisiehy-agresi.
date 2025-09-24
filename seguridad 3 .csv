@@ -1,0 +1,9 @@
+<h2>Opciones de Entrenamiento</h2>
+<div id="opciones-entrenamiento">
+  <label><input type="checkbox" id="aimfov"> AimFOV (Legit)</label><br>
+  <label><input type="checkbox" id="aimbot"> Aimbot (Legit)</label><br>
+  <label><input type="checkbox" id="aimlock"> AimLock (Legit)</label><br>
+  <label><input type="checkbox" id="headtrick"> HeadTrick Full</label><br>
+  <label><input type="checkbox" id="aimneck"> AimNeck Full</label><br>
+  <label><input type="checkbox" id="aimlab"> AimLab Full</label>
+</div>

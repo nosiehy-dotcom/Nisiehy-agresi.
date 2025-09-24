@@ -1,0 +1,1 @@
+s.opciones = leerOpcionesEntrenamiento();
